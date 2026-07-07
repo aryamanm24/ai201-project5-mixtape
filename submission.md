@@ -271,3 +271,41 @@ is returned. Re-ran `tests/test_playlists.py`: all 3 pass, including
 is `[]` and the comprehension yields `[]` — correct, and notably this is a case
 where the old `[:-1]` also happened to return `[]`, so the fix doesn't regress
 it. The full 13-test suite passes.
+
+---
+
+## Verification summary
+
+- `pytest tests/` → **13 passed** after all three fixes.
+- App boots with `FLASK_APP=app:create_app flask run` and responds on
+  `http://127.0.0.1:5000` (verified `/users/<id>/streak`, `/songs/search`,
+  `/feed/<id>/listening-now`).
+- Each fix is an isolated commit:
+  - `fix: remove incorrect Sunday guard in streak increment logic` (Issue #1)
+  - `fix: notify song sharer when their song is rated` (Issue #4)
+  - `fix: return all playlist songs instead of dropping the last one` (Issue #5)
+
+---
+
+## AI usage
+
+I used an AI assistant the way the brief recommends — to accelerate
+orientation and to explain code I had already located, not to guess at bugs
+blind:
+
+- **Orientation:** summarizing the responsibility of each service file and
+  drafting the codebase map, which I checked against the actual source.
+- **Reproduction first:** before any fix I reproduced each bug — via the failing
+  `pytest` cases (Issues #1, #5) and via direct service calls in a Flask shell
+  (Issue #4, and the disproof of Issue #3). No fix was written before the bug
+  was observed.
+- **Diagnosis confirmation, not discovery:** for Issue #1 I verified the
+  `datetime.weekday()` semantics (Monday=0 … Sunday=6) that made
+  `weekday() != 6` exclude Sundays; for Issue #4 I compared `rate_song` against
+  `add_to_playlist` to spot the missing `create_notification` step; for Issue #5
+  I confirmed `songs[:-1]` drops the last element. In every case I read the
+  relevant code and verified the diagnosis by running it before committing.
+- **Issue #3 honesty:** AI helped confirm that SQLAlchemy's legacy `Query.all()`
+  de-duplicates whole-entity results, which is why the reported duplicate never
+  appears in this environment — leading me to drop #3 rather than "fix" a bug I
+  couldn't reproduce.
