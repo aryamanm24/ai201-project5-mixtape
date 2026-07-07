@@ -44,9 +44,13 @@ bug and read the relevant code myself. Being specific about the collaboration:
   `db.session.query(Song).all()` uses SQLAlchemy's legacy entity de-duplication
   (rows are uniquified by primary-key identity), so the join never surfaces
   duplicates. If I had trusted the AI's first explanation I'd have "fixed" a bug
-  that doesn't reproduce here. Instead I dropped #3 and picked #4. This is the
-  exact trap the brief warns about — asking AI to find the bug before reading the
-  code leads somewhere plausible but wrong.
+  that doesn't reproduce here. Instead I dropped #3 from my required three and
+  picked #4. (I later returned to #3 for the stretch and fixed it properly by
+  reproducing the duplication at the SQL level and applying `.distinct()` — see
+  its RCA. The point stands: the fix was only justified *after* I demonstrated
+  the fault, not because the AI asserted it.) This is the exact trap the brief
+  warns about — asking AI to find the bug before reading the code leads somewhere
+  plausible but wrong.
 - The AI's file summaries were also occasionally over-confident about intent
   (e.g. describing `get_playlist_songs` as returning "all songs" straight from
   the docstring, when the code's `songs[:-1]` slice contradicted that). The
