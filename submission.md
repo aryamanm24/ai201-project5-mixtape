@@ -190,3 +190,46 @@ clause so the branch is just `elif days_since_last == 1:`. I re-ran
 both sides of the boundary — a real 1-day gap still increments regardless of
 weekday, and a ≥2-day gap still resets — so the reset semantics are intact. No
 other code references `weekday()`, so nothing else depends on the removed guard.
+
+### Issue #4 — Notified when a friend adds my song to a playlist, but not when they rate it
+
+**How I reproduced it.** In a Flask shell against the seeded DB I took a song
+shared by `simone` (`Crown Heights Anthem`), had another user (`nova`) rate it
+via `rate_song(nova.id, song.id, 5)`, then called
+`get_notifications(simone.id)`. The count stayed at **0** — no notification of
+any type was created. For contrast, the seed data already contains a working
+`song_added_to_playlist` notification, and calling `add_to_playlist` produces
+one, so the notification machinery itself works. The gap is specific to rating.
+
+**How I found the root cause.** The route path is `POST /songs/<id>/rate` →
+`notification_service.rate_song`. Since both the "add to playlist" and "rate"
+flows live in the same file (`notification_service.py`), I read them side by
+side. `add_to_playlist` ends with:
+
+```python
+if song.shared_by != added_by_user_id:
+    create_notification(user_id=song.shared_by, notification_type="song_added_to_playlist", body=...)
+```
+
+`rate_song` had the identical setup — it loads `song`, loads `rater`, saves the
+`Rating`, commits — but then simply `return rating` with **no**
+`create_notification` call. The structural diff between the two functions was
+exactly the missing notification block. That confirmed the cause was a missing
+step, not a wrong value.
+
+**The root cause.** `rate_song` never called `create_notification`. The function
+persisted the rating correctly, but the "tell the sharer their song was
+interacted with" step that exists in `add_to_playlist` was simply absent from
+the rating path. So ratings were silently invisible to the song's owner.
+
+**My fix and side-effect check.** After the rating commit I added the same
+sharer-notification pattern used by `add_to_playlist`, guarded by
+`song.shared_by != user_id` so users don't get notified for rating their own
+songs, with `notification_type="song_rated"` and a body like
+`"nova rated your song 'Crown Heights Anthem' 5/5."`. Verified in a shell: a
+friend's rating creates exactly one `song_rated` notification; a user rating
+their **own** song creates none; re-rating (updating an existing `Rating` row)
+still works and emits a fresh notification. Full test suite shows no new
+failures from this change (the only remaining failures are the separate Issue #5
+playlist tests, fixed next). I also confirmed `add_to_playlist` still behaves as
+before — I only added to `rate_song`.
