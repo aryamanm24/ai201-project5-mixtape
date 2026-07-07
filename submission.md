@@ -4,6 +4,62 @@ Branch: `bugfix/mixtape`
 
 ---
 
+## AI Usage
+
+I leaned on an AI assistant mostly for **navigation and comprehension**, and
+deliberately kept it away from the actual diagnosis until I had reproduced each
+bug and read the relevant code myself. Being specific about the collaboration:
+
+**Codebase navigation (where AI helped most).**
+- I had it read the `services/` files in a batch and summarize each module's
+  responsibility and public functions, which is the backbone of the codebase map
+  in Milestone 1. I then cross-checked every claim against the source — e.g. its
+  summary didn't initially call out that `playlist_entries` carries a `position`
+  column (explicit ordering rather than insertion order), which I added after
+  reading `models.py` directly.
+- I asked it to trace call chains top-down (`route → service → model`) for the
+  "add song to playlist → notification" and "listen → streak" flows. This was
+  accurate and saved time versus manually following imports.
+
+**Debugging (reproduce-first, verify-myself).**
+- For every bug I reproduced the behavior *before* touching code: the failing
+  `pytest` cases for Issues #1 and #5, and a Flask shell calling `rate_song` +
+  `get_notifications` for Issue #4. I used AI to help write those throwaway
+  shell snippets, not to tell me what was broken.
+- For Issue #1, once I'd narrowed it to a date comparison I asked AI to confirm
+  Python's `datetime.weekday()` convention (Monday=0 … Sunday=6). That let me be
+  precise that `weekday() != 6` excludes Sundays. I still verified it by running
+  the Saturday→Sunday case and watching the streak stay at 1.
+- For Issue #4 I asked AI to diff `rate_song` against `add_to_playlist`
+  structurally; it correctly flagged the missing `create_notification` call,
+  which I confirmed by reading both functions and re-running.
+
+**Where AI was incomplete or would have pointed me the wrong way.**
+- **Issue #3 is the clearest example.** A surface-level reading of
+  `search_songs` — which AI initially offered — is "the `outerjoin(song_tags)`
+  has no `.distinct()`, so multi-tag songs duplicate; add `DISTINCT`." That is
+  plausible and matches the issue title, but it is *wrong for this codebase*.
+  When I actually reproduced it, `search_songs("Crown Heights")` returned exactly
+  one row and all five search tests passed. The real reason is that
+  `db.session.query(Song).all()` uses SQLAlchemy's legacy entity de-duplication
+  (rows are uniquified by primary-key identity), so the join never surfaces
+  duplicates. If I had trusted the AI's first explanation I'd have "fixed" a bug
+  that doesn't reproduce here. Instead I dropped #3 and picked #4. This is the
+  exact trap the brief warns about — asking AI to find the bug before reading the
+  code leads somewhere plausible but wrong.
+- The AI's file summaries were also occasionally over-confident about intent
+  (e.g. describing `get_playlist_songs` as returning "all songs" straight from
+  the docstring, when the code's `songs[:-1]` slice contradicted that). The
+  discrepancy between the docstring it paraphrased and the actual code is what
+  pointed me at the off-by-one — but only because I read the line myself.
+
+Bottom line: AI accelerated orientation and confirmed diagnoses I had already
+formed by reading and running code. Every root cause below was verified by
+reproducing the bug and re-running after the fix, not by trusting an
+explanation.
+
+---
+
 ## Milestone 1 — Codebase Map
 
 Mixtape is a Flask + SQLAlchemy JSON API for a social music app. It uses the
@@ -285,27 +341,5 @@ it. The full 13-test suite passes.
   - `fix: notify song sharer when their song is rated` (Issue #4)
   - `fix: return all playlist songs instead of dropping the last one` (Issue #5)
 
----
-
-## AI usage
-
-I used an AI assistant the way the brief recommends — to accelerate
-orientation and to explain code I had already located, not to guess at bugs
-blind:
-
-- **Orientation:** summarizing the responsibility of each service file and
-  drafting the codebase map, which I checked against the actual source.
-- **Reproduction first:** before any fix I reproduced each bug — via the failing
-  `pytest` cases (Issues #1, #5) and via direct service calls in a Flask shell
-  (Issue #4, and the disproof of Issue #3). No fix was written before the bug
-  was observed.
-- **Diagnosis confirmation, not discovery:** for Issue #1 I verified the
-  `datetime.weekday()` semantics (Monday=0 … Sunday=6) that made
-  `weekday() != 6` exclude Sundays; for Issue #4 I compared `rate_song` against
-  `add_to_playlist` to spot the missing `create_notification` step; for Issue #5
-  I confirmed `songs[:-1]` drops the last element. In every case I read the
-  relevant code and verified the diagnosis by running it before committing.
-- **Issue #3 honesty:** AI helped confirm that SQLAlchemy's legacy `Query.all()`
-  de-duplicates whole-entity results, which is why the reported duplicate never
-  appears in this environment — leading me to drop #3 rather than "fix" a bug I
-  couldn't reproduce.
+_(See the **AI Usage** section at the top of this document for how AI tools were
+used during navigation and debugging.)_
