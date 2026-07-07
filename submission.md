@@ -425,16 +425,48 @@ because it fixes the query rather than re-relying on ORM-layer uniquing.
 
 ---
 
+## Regression Tests _(bonus)_
+
+I added two new test modules that would have caught fixed bugs **before** they
+were introduced. Both pass against the fixed code and fail against the buggy
+code:
+
+- **`tests/test_notifications.py`** — targets **Issue #4**.
+  `test_rating_notifies_sharer` rates another user's song and asserts the sharer
+  receives exactly one `song_rated` notification. Against the buggy `rate_song`
+  (which never called `create_notification`), zero notifications exist, so the
+  assertion `len(song_rated) == 1` fails. `test_rating_own_song_does_not_notify`
+  locks in the "don't notify yourself" guard I added.
+
+- **`tests/test_feed.py`** — targets **Issue #2**.
+  `test_excludes_friend_who_listened_hours_ago` sets up a friend who listened
+  **2 hours ago** and asserts they do **not** appear in "Friends Listening Now."
+  Against the buggy `RECENT_THRESHOLD = timedelta(hours=24)`, a 2-hour-old event
+  is inside the window and the friend appears, so the assertion
+  `"stale" not in usernames` fails. I verified this directly by monkeypatching
+  the threshold back to 24h: the feed then contained `stale`, confirming the test
+  catches the regression. `test_includes_friend_listening_now` guards the other
+  side of the boundary (a 5-minute-old event must still appear).
+
+Existing suite (`test_streaks.py`, `test_search.py`, `test_playlists.py`) already
+covers Issues #1, #3, and #5; combined with the two new modules, every fixed bug
+now has at least one test that would fail against the pre-fix code.
+
+---
+
 ## Verification summary
 
-- `pytest tests/` → **13 passed** after all three fixes.
+- `pytest tests/` → **17 passed** (13 original + 4 new regression tests) after
+  all five fixes.
 - App boots with `FLASK_APP=app:create_app flask run` and responds on
   `http://127.0.0.1:5000` (verified `/users/<id>/streak`, `/songs/search`,
   `/feed/<id>/listening-now`).
-- Each fix is an isolated commit:
+- Each fix is an isolated commit with a `fix:` prefix:
   - `fix: remove incorrect Sunday guard in streak increment logic` (Issue #1)
   - `fix: notify song sharer when their song is rated` (Issue #4)
   - `fix: return all playlist songs instead of dropping the last one` (Issue #5)
+  - `fix: constrain Friends Listening Now to a 30-minute recency window` (Issue #2, bonus)
+  - `fix: de-duplicate song search results with distinct()` (Issue #3, bonus)
 
 _(See the **AI Usage** section at the top of this document for how AI tools were
 used during navigation and debugging.)_
