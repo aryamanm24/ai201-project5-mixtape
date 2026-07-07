@@ -1,0 +1,192 @@
+# Project 5 — Mixtape Bug Hunt: Submission
+
+Branch: `bugfix/mixtape`
+
+---
+
+## Milestone 1 — Codebase Map
+
+Mixtape is a Flask + SQLAlchemy JSON API for a social music app. It uses the
+**application-factory** pattern (`create_app`) and a strict **route → service →
+model** layering: routes only parse input and format responses, and every route
+delegates its business logic to a function in `services/`.
+
+### Main files and what each one does
+
+**`app.py`** — Flask application factory. Creates the `SQLAlchemy` object
+(`db`), configures the SQLite database (`mixtape.db`), registers the four
+blueprints under URL prefixes (`/songs`, `/playlists`, `/users`, `/feed`), and
+calls `db.create_all()`. The `db` object is defined here and imported everywhere
+else, which is why the app must be started with `FLASK_APP=app:create_app flask
+run` rather than `python app.py` (the latter re-imports the module and creates a
+second `db`, causing SQLAlchemy mapper conflicts).
+
+**`models.py`** — Defines all persistence. Five entity models and three
+association tables:
+
+- `User` — has `username`, `email`, `listening_streak` (int), `last_listened_at`
+  (datetime), plus relationships to shared songs, ratings, listening events,
+  notifications, and playlists. `friends` is a self-referential many-to-many via
+  the `friendships` association table (stored symmetrically — each friendship is
+  inserted in both directions by the seed script).
+- `Song` — `title`, `artist`, `album`, `genre`, `shared_by` (FK → User),
+  `shared_at`, `share_note`. Has `tags` (many-to-many via `song_tags`).
+- `ListeningEvent` — one row per "user listened to song" (`user_id`, `song_id`,
+  `listened_at`). This is the raw data behind streaks and the feed.
+- `Rating` — a user's 1–5 score for a song, with a unique constraint on
+  `(user_id, song_id)` so a user has at most one rating per song.
+- `Playlist` — `name`, `created_by`, `is_collaborative`. Songs are attached via
+  the `playlist_entries` association table.
+- `Notification` — `user_id` (recipient), `notification_type`, `body`, `read`.
+
+  Association tables of note: `playlist_entries` is a join table with extra
+  columns — `position` (explicit ordering, not insertion order), `added_by`, and
+  `added_at`. `song_tags` is a plain many-to-many join.
+
+**`routes/songs.py`** — `/songs/search` (search by title/artist),
+`/songs/<id>` (detail), `POST /songs/<id>/rate` (rate a song), `POST
+/songs/<id>/listen` (record a listening event + update streak).
+
+**`routes/playlists.py`** — `POST /playlists/` (create), `/playlists/<id>`
+(metadata), `/playlists/<id>/songs` (ordered songs), `POST
+/playlists/<id>/songs` (add a song → notifies the sharer).
+
+**`routes/users.py`** — `/users/<id>` (profile), `/users/<id>/streak`,
+`/users/<id>/notifications`, `POST /users/notifications/<id>/read`.
+
+**`routes/feed.py`** — `/feed/<id>/listening-now` (friends listening *right
+now*) and `/feed/<id>/activity` (most recent N events regardless of age).
+
+**`services/`** — where all logic (and all five bugs) lives:
+
+- `streak_service.py` — `record_listening_event` + `update_listening_streak`
+  (increment/reset a streak based on consecutive calendar days) + `get_streak`.
+- `feed_service.py` — `get_friends_listening_now` (filters events by a recency
+  cutoff, dedupes to one per friend) + `get_activity_feed`.
+- `search_service.py` — `search_songs` (case-insensitive title/artist match) +
+  `get_song`.
+- `notification_service.py` — `create_notification`, `add_to_playlist` (adds
+  song + notifies sharer), `rate_song`, `get_notifications`, `mark_as_read`.
+- `playlist_service.py` — `create_playlist`, `get_playlist_songs` (ordered),
+  `get_playlist`, `get_user_playlists`.
+
+**`seed_data.py`** — Drops and recreates all tables, then inserts 5 users with
+friendships, 13 songs (with 0 / 1 / 3+ tags), 3 playlists, recent + older
+listening events, existing streaks, and one playlist-add notification. The seed
+data is deliberately shaped to expose the bugs (e.g. recent events ~10–20 min
+ago vs. older events hours/days ago; songs with 3+ tags).
+
+**`tests/`** — `test_streaks.py`, `test_search.py`, `test_playlists.py`. Each
+uses an in-memory SQLite DB via the `create_app` factory.
+
+### Data flow — adding a song to a playlist triggers a notification
+
+1. Client sends `POST /playlists/<playlist_id>/songs` with JSON `{song_id,
+   added_by}`.
+2. `routes/playlists.py::add_song` parses the body and calls
+   `notification_service.add_to_playlist(playlist_id, song_id, added_by)`.
+3. `add_to_playlist` loads the `Song`, the adding `User`, and the `Playlist`
+   (raising `ValueError` → 400 if any is missing), then appends the song to
+   `playlist.songs` if not already present and commits.
+4. If the song's original sharer is **not** the person who added it
+   (`song.shared_by != added_by_user_id`), it calls `create_notification(...)`
+   with `notification_type="song_added_to_playlist"` and a human-readable body.
+5. `create_notification` inserts a `Notification` row for `song.shared_by` and
+   commits. The sharer later sees it via `GET /users/<id>/notifications`.
+
+The symmetric flow for *rating* a song is supposed to work the same way
+(`POST /songs/<id>/rate` → `rate_song`) — but it is missing the
+`create_notification` step, which is Issue #4 below.
+
+### Data flow — recording a listen and updating a streak
+
+`POST /songs/<id>/listen` → `streak_service.record_listening_event` creates a
+`ListeningEvent(now)` and calls `update_listening_streak(user, now)`, which
+compares `now.date()` to `user.last_listened_at.date()`: same day → no change;
+exactly 1 day gap → `+1`; larger gap → reset to 1.
+
+### Patterns I noticed
+
+- **Route → service delegation.** Routes never touch the DB for business logic;
+  they call a single service function and `jsonify` the result. Input validation
+  (missing fields) happens in the route; existence checks (missing rows) happen
+  in the service and raise `ValueError`, which routes translate to HTTP 400/404.
+- **Services own the commit.** Each service function that mutates state calls
+  `db.session.commit()` itself.
+- **UUID string primary keys** everywhere (`generate_uuid`), and timezone-aware
+  UTC timestamps via `datetime.now(timezone.utc)`.
+- **Association tables carry metadata** (`playlist_entries.position/added_by`),
+  so ordering is explicit rather than implied by insertion order.
+
+---
+
+## Milestone 1 — Which three bugs I chose (and why)
+
+I read all five issues, then attempted to reproduce each before committing to
+three:
+
+| # | Title | Service | Reproduced? | Chosen |
+|---|-------|---------|-------------|--------|
+| 1 | Listening streak keeps resetting | `streak_service.py` | ✅ yes (test + shell) | ✅ |
+| 2 | Friends Listening Now shows people from yesterday | `feed_service.py` | ✅ yes (window too wide) | — |
+| 3 | Same song shows up twice in search | `search_service.py` | ❌ **could not reproduce** | — |
+| 4 | Rating a song sends no notification | `notification_service.py` | ✅ yes (shell) | ✅ |
+| 5 | Last song in a playlist never shows up | `playlist_service.py` | ✅ yes (test + shell) | ✅ |
+
+**Why I dropped Issue #3:** I could not reproduce it in this environment.
+`search_songs` does an `outerjoin(song_tags)`, which in raw SQL would emit one
+row per (song, tag) pair and duplicate multi-tag songs. But the query is
+`db.session.query(Song)...all()` — SQLAlchemy's legacy `Query` **de-duplicates
+whole-entity results by primary-key identity**, so a 3-tag song still returns
+exactly once. `pytest tests/test_search.py` passes all five search tests, and a
+live `search_songs("Crown Heights")` returns exactly 1 row. Following the
+milestone rule ("if you can't reproduce a bug after a genuine attempt, try a
+different one"), I chose Issue #4 instead. (Issue #2 also reproduces and would
+have been a valid third choice.)
+
+---
+
+## Milestone 2 & 3 — Root Cause Analyses
+
+### Issue #1 — My listening streak keeps resetting
+
+**How I reproduced it.** Ran `pytest tests/test_streaks.py` against the starter
+code. `test_streak_increments_on_sunday` failed with `assert 1 == 2`: the test
+records a listen on Saturday 2024-06-15 (streak → 1) then Sunday 2024-06-16, and
+expects the streak to become 2, but it stayed 1. I confirmed the trigger
+condition is specifically "the second listen lands on a Sunday" — the other four
+streak tests (Mon→Tue, same-day, skipped-day) all passed, so ordinary
+consecutive days worked. The bug only fires on Sundays.
+
+**How I found the root cause.** The route path is `POST /songs/<id>/listen` →
+`streak_service.record_listening_event` → `update_listening_streak`. I read
+`update_listening_streak` top-down. The interesting branch was:
+
+```python
+elif days_since_last == 1 and today.weekday() != 6:
+    user.listening_streak += 1
+else:
+    user.listening_streak = 1
+```
+
+The moment I was sure: `datetime.weekday()` returns 0=Monday … 6=Sunday. So
+`today.weekday() != 6` is False exactly when today is Sunday. On a Sunday the
+`elif` fails even though `days_since_last == 1`, so control falls into the
+`else` and resets the streak to 1. That is the precise cause, not just a
+"suspicious area."
+
+**The root cause.** The increment branch had an extra, incorrect guard
+`and today.weekday() != 6`. Because Python's `weekday()` maps Sunday to 6, this
+guard made the "consecutive day → increment" rule silently exclude Sundays. Any
+listen on a Sunday that was one calendar day after the previous listen was
+treated as if a day had been skipped, resetting the streak to 1. There is no
+business reason for streaks to behave differently on Sundays — the docstring
+says a streak increments on *consecutive calendar days*, full stop.
+
+**My fix and side-effect check.** I removed the `and today.weekday() != 6`
+clause so the branch is just `elif days_since_last == 1:`. I re-ran
+`tests/test_streaks.py`: all 5 pass, including `test_streak_increments_on_sunday`
+(2) and `test_streak_resets_after_skipped_day` (still resets to 1). I verified
+both sides of the boundary — a real 1-day gap still increments regardless of
+weekday, and a ≥2-day gap still resets — so the reset semantics are intact. No
+other code references `weekday()`, so nothing else depends on the removed guard.
