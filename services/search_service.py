@@ -31,6 +31,10 @@ def search_songs(query: str) -> list[dict]:
                 Song.artist.ilike(f"%{query}%"),
             )
         )
+        # The outerjoin emits one row per (song, tag) pair, so a song with N
+        # tags matches N times. distinct() collapses those back to one row per
+        # song at the SQL level (Issue #3).
+        .distinct()
         .all()
     )
 

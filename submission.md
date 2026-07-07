@@ -176,29 +176,28 @@ exactly 1 day gap → `+1`; larger gap → reset to 1.
 
 ---
 
-## Milestone 1 — Which three bugs I chose (and why)
+## Milestone 1 — Bug selection (and the bonus bugs)
 
-I read all five issues, then attempted to reproduce each before committing to
-three:
+I read all five issues and attempted to reproduce each before writing any fix.
+I committed to **three required** bugs first (#1, #4, #5), then went back and
+fixed the remaining two (#2, #5 → and #3) for the stretch credit. Final status:
 
-| # | Title | Service | Reproduced? | Chosen |
+| # | Title | Service | Reproduced? | Status |
 |---|-------|---------|-------------|--------|
-| 1 | Listening streak keeps resetting | `streak_service.py` | ✅ yes (test + shell) | ✅ |
-| 2 | Friends Listening Now shows people from yesterday | `feed_service.py` | ✅ yes (window too wide) | — |
-| 3 | Same song shows up twice in search | `search_service.py` | ❌ **could not reproduce** | — |
-| 4 | Rating a song sends no notification | `notification_service.py` | ✅ yes (shell) | ✅ |
-| 5 | Last song in a playlist never shows up | `playlist_service.py` | ✅ yes (test + shell) | ✅ |
+| 1 | Listening streak keeps resetting | `streak_service.py` | ✅ test + shell | ✅ Fixed (required) |
+| 2 | Friends Listening Now shows people from yesterday | `feed_service.py` | ✅ shell (2h-old friend showed) | ✅ Fixed (bonus) |
+| 3 | Same song shows up twice in search | `search_service.py` | ⚠️ masked — reproduced at SQL level | ✅ Fixed (bonus) |
+| 4 | Rating a song sends no notification | `notification_service.py` | ✅ shell | ✅ Fixed (required) |
+| 5 | Last song in a playlist never shows up | `playlist_service.py` | ✅ test + shell | ✅ Fixed (required) |
 
-**Why I dropped Issue #3:** I could not reproduce it in this environment.
-`search_songs` does an `outerjoin(song_tags)`, which in raw SQL would emit one
-row per (song, tag) pair and duplicate multi-tag songs. But the query is
-`db.session.query(Song)...all()` — SQLAlchemy's legacy `Query` **de-duplicates
-whole-entity results by primary-key identity**, so a 3-tag song still returns
-exactly once. `pytest tests/test_search.py` passes all five search tests, and a
-live `search_songs("Crown Heights")` returns exactly 1 row. Following the
-milestone rule ("if you can't reproduce a bug after a genuine attempt, try a
-different one"), I chose Issue #4 instead. (Issue #2 also reproduces and would
-have been a valid third choice.)
+**Note on Issue #3 ordering:** I initially dropped #3 because it does **not**
+reproduce at the service level in this environment — `search_songs("Crown
+Heights")` returns exactly one row and `tests/test_search.py` all pass. SQLAlchemy's
+legacy `Query.all()` de-duplicates whole-entity results by primary-key identity,
+masking the duplicate join rows. I chose Issue #4 as my third required bug
+instead. Later, for the "fix all 5" stretch, I reproduced #3 at the SQL level
+(the join returns 3 rows for a 3-tag song under 2.0 `select().scalars().all()`)
+and fixed the underlying query — see its RCA below.
 
 ---
 
@@ -373,6 +372,56 @@ file is documented as *not* time-filtered (it returns the most recent N events
 regardless of age). I confirmed it still returns older events (count unchanged at
 5 for `darius`) because it doesn't reference `RECENT_THRESHOLD` at all — so
 shrinking the window affected only "listening now," not the activity feed.
+
+### Issue #3 — The same song keeps showing up twice in search _(bonus, 5th bug)_
+
+**How I reproduced it.** This one required care, and it's the reason I originally
+*dropped* it. Calling `search_songs("Crown Heights")` (a song with 3 tags)
+returns exactly **1** row, and all five tests in `tests/test_search.py` pass on
+the starter code — so at the HTTP/service level the duplicate never appears in
+this environment. Rather than declare "not a bug," I isolated the underlying
+query and ran it two ways in a Flask shell:
+
+```python
+# legacy ORM Query (what the code uses)
+db.session.query(Song).outerjoin(song_tags, ...).filter(...).all()   # -> 1 row
+
+# SQLAlchemy 2.0 Core-style select of the same join
+db.session.execute(select(Song).outerjoin(song_tags, ...).where(...)).scalars().all()  # -> 3 rows
+```
+
+The 2.0-style execution returned **3 rows** for the 3-tag song — one per
+(song, tag) pair. That is the duplication the issue describes; it is real in the
+SQL, just masked at runtime.
+
+**How I found the root cause.** Route path: `GET /songs/search` →
+`search_service.search_songs`. The query does
+`.outerjoin(song_tags, Song.id == song_tags.c.song_id)` but never applies
+`DISTINCT` or a `GROUP BY`. A one-to-many join fans out: a song with N tags
+produces N result rows. The moment I was sure was seeing 3 rows from the Core
+query vs. 1 from `Query.all()` — proving the fan-out exists and that something
+downstream was hiding it.
+
+**The root cause.** The join fans out to one row per song-tag pair, so multi-tag
+songs are duplicated in the raw result set. In this codebase the duplicates are
+**masked** because `db.session.query(Song).all()` uses the legacy ORM's
+entity-uniquing (it collapses rows that map to the same primary-key identity).
+That masking is fragile and version/style-dependent — it disappears the moment
+the query is executed with the 2.0 `select().scalars().all()` idiom, which does
+*not* auto-uniquify unless you call `.unique()`. So the code was relying on an
+implicit ORM behavior to paper over an incorrect query.
+
+**My fix and side-effect check.** I added `.distinct()` to the query so the
+de-duplication happens in SQL, independent of which execution style is used. I
+confirmed the equivalent 2.0 `select(...).distinct()` now returns 1 row for the
+3-tag song (was 3), and that `search_songs` still returns exactly one result for
+0-tag, 1-tag, and 3-tag songs. Side-effect checks: `.distinct()` on a
+whole-entity query is safe (it distincts on the selected `Song` columns, and a
+song row is already unique by its PK), so it cannot drop legitimately distinct
+songs; and I verified `test_search_returns_matching_songs`,
+`test_search_returns_empty_for_no_match`, and the three no-duplicate tests all
+still pass. I chose `.distinct()` over `.unique()` on the result precisely
+because it fixes the query rather than re-relying on ORM-layer uniquing.
 
 ---
 
