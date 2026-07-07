@@ -233,3 +233,41 @@ still works and emits a fresh notification. Full test suite shows no new
 failures from this change (the only remaining failures are the separate Issue #5
 playlist tests, fixed next). I also confirmed `add_to_playlist` still behaves as
 before — I only added to `rate_song`.
+
+### Issue #5 — The last song in a playlist never shows up
+
+**How I reproduced it.** Ran `pytest tests/test_playlists.py`.
+`test_playlist_returns_all_songs` failed (`assert 4 == 5`) and
+`test_playlist_returns_songs_in_order` failed showing the returned list was
+`["Track 1", "Track 2", "Track 3", "Track 4"]` — `Track 5`, the last song by
+position, was missing. A live `GET /playlists/<id>/songs` on a seeded 7-song
+playlist returned only 6 songs, always dropping the highest-position entry.
+
+**How I found the root cause.** Route path: `GET /playlists/<id>/songs` →
+`playlist_service.get_playlist_songs`. The function builds a correct query —
+join `playlist_entries`, filter by `playlist_id`, `order_by` ascending
+`position` — so ordering and filtering were fine. The final line was the
+problem:
+
+```python
+return [song.to_dict() for song in songs[:-1]]
+```
+
+The moment I was sure: `songs[:-1]` is a Python slice that returns every element
+*except the last one*. Because the query is ordered ascending by position, "the
+last one" is always the highest-position (final) song in the playlist. The
+function's own docstring says it "returns all songs in the playlist," so the
+slice directly contradicts the intended behavior.
+
+**The root cause.** The list comprehension sliced the ordered result with
+`[:-1]`, unconditionally discarding the final (highest-position) song before
+serializing. It was an off-by-one truncation on the output, not a query bug.
+
+**My fix and side-effect check.** Changed `songs[:-1]` to `songs` so every song
+is returned. Re-ran `tests/test_playlists.py`: all 3 pass, including
+`test_playlist_returns_all_songs` (5) and `test_playlist_returns_songs_in_order`
+(full ordered list). I checked the empty-playlist boundary
+(`test_empty_playlist_returns_empty_list`): with an empty query result `songs`
+is `[]` and the comprehension yields `[]` — correct, and notably this is a case
+where the old `[:-1]` also happened to return `[]`, so the fix doesn't regress
+it. The full 13-test suite passes.
