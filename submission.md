@@ -328,6 +328,52 @@ is `[]` and the comprehension yields `[]` — correct, and notably this is a cas
 where the old `[:-1]` also happened to return `[]`, so the fix doesn't regress
 it. The full 13-test suite passes.
 
+### Issue #2 — Friends Listening Now shows people from yesterday _(bonus, 4th bug)_
+
+**How I reproduced it.** In a Flask shell I called
+`get_friends_listening_now` for `darius` against the seeded DB and printed how
+long ago each returned friend had listened. The feed included `nova` listening
+to "Midnight Drive" **120 minutes (2.0 hours) ago** alongside `simone` from 15
+minutes ago. A "listening *now*" feed should not contain someone from two hours
+back. (Note: the bug only shows for users like `darius`/`simone` who have a
+friend, `nova`, whose most-recent event is old; `nova`'s own feed looked fine
+because all her friends happened to have very recent events — which is exactly
+the kind of state-dependent reproduction the brief warns about.)
+
+**How I found the root cause.** Route path: `GET /feed/<id>/listening-now` →
+`feed_service.get_friends_listening_now`. The query itself was correct — it
+filters `ListeningEvent.listened_at >= cutoff` and dedupes to the most recent
+event per friend. I traced `cutoff` back to its definition:
+
+```python
+RECENT_THRESHOLD = timedelta(hours=24)
+...
+cutoff = datetime.now(timezone.utc) - RECENT_THRESHOLD
+```
+
+The moment I was sure: the "recency" window used to define *listening now* was
+**24 hours**. Any friend who listened at any point in the last day passes the
+filter, so a 2-hour-old (or 23-hour-old — i.e. "yesterday") event is treated as
+"now."
+
+**The root cause.** `RECENT_THRESHOLD` was `timedelta(hours=24)`. The feed's
+contract is "friends listening right now," but a 24-hour cutoff admits events
+from up to a full day ago. The seed data even encodes the intended contract —
+its comment says recent events are "within the past 30 minutes" and older events
+"should NOT appear in 'listening now' after fix." So the threshold was simply set
+an order of magnitude too large for the feature's meaning.
+
+**My fix and side-effect check.** Changed `RECENT_THRESHOLD` to
+`timedelta(minutes=30)`, which matches the seed's stated intent. After the fix,
+`darius`'s feed drops `nova` (2h ago) and shows only `simone` (15m); the three
+genuinely-recent friends in `nova`'s feed (10/15/20 min ago) all remain, so I
+verified **both sides of the boundary** — events inside 30 min stay, events
+outside are removed. Critical side-effect check: `get_activity_feed` in the same
+file is documented as *not* time-filtered (it returns the most recent N events
+regardless of age). I confirmed it still returns older events (count unchanged at
+5 for `darius`) because it doesn't reference `RECENT_THRESHOLD` at all — so
+shrinking the window affected only "listening now," not the activity feed.
+
 ---
 
 ## Verification summary
