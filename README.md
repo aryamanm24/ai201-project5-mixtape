@@ -115,3 +115,26 @@ fix: correct Sunday boundary condition in streak reset logic
 ```
 
 See the project brief for full submission requirements.
+
+---
+
+## Demo dashboard (optional)
+
+A lightweight visual front-end over the API lives on the **`demo/dashboard`**
+branch. It is kept off `bugfix/mixtape` so the graded branch contains only the
+bug fixes, tests, and write-up. The dashboard surfaces the whole backend on one
+page — listening streak, "Friends Listening Now," song search, playlists, and
+notifications — and each of the five fixed bugs has a visible home in the UI.
+
+To run it:
+
+```bash
+git checkout demo/dashboard
+python seed_data.py                     # also writes static/seed.json for the UI
+FLASK_APP=app:create_app flask run
+```
+
+Then open <http://127.0.0.1:5000/static/dashboard.html>. A badge in the top-right
+shows **Live API** when the Flask server is reachable; the page falls back to
+bundled demo data otherwise. The same branch includes `demo_issue3.py`, which
+demonstrates the (version-masked) search-duplication bug at the SQL level.
