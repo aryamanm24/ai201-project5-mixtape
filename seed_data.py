@@ -176,6 +176,21 @@ def seed():
         db.session.add(notification)
 
         db.session.commit()
+
+        # Export the generated UUIDs so the demo dashboard (static/dashboard.html)
+        # can talk to the live API. Purely for the demo UI — not used by the app
+        # or the bug fixes. Safe to delete.
+        import json
+        import os
+        seed_export = {
+            "users": [{"id": u.id, "username": u.username} for u in users],
+            "playlists": [{"id": p.id, "name": p.name} for p in playlists],
+        }
+        static_dir = os.path.join(os.path.dirname(__file__), "static")
+        os.makedirs(static_dir, exist_ok=True)
+        with open(os.path.join(static_dir, "seed.json"), "w") as f:
+            json.dump(seed_export, f, indent=2)
+
         print("Seed data created successfully.")
         print(f"  Users: {len(users)}")
         print(f"  Songs: {len(all_songs)}")

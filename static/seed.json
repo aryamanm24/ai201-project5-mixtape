@@ -1,0 +1,38 @@
+{
+  "users": [
+    {
+      "id": "0b40cec2-af31-45e2-9cc3-82bdaebb36cf",
+      "username": "nova"
+    },
+    {
+      "id": "5dcbba28-610a-4008-8945-b2cf9edba8ea",
+      "username": "darius"
+    },
+    {
+      "id": "7e9daf6e-96fd-41e7-821e-470f9d18c9d7",
+      "username": "simone"
+    },
+    {
+      "id": "89c16d8e-4ed9-4b86-ad57-669e825c790f",
+      "username": "kenji"
+    },
+    {
+      "id": "2d84252a-b89d-465d-ac06-d570017eea68",
+      "username": "aaliya"
+    }
+  ],
+  "playlists": [
+    {
+      "id": "1392d588-a39d-48c7-8351-13d3018e3db0",
+      "name": "Late Night Vibes"
+    },
+    {
+      "id": "5caffeb7-a9a8-4007-be47-6d3e66068a41",
+      "name": "Friday Energy"
+    },
+    {
+      "id": "c2133a2a-152a-4136-98dd-9e07597a3e1a",
+      "name": "Study Mode"
+    }
+  ]
+}

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mixtape</title>
+<style>
+  :root {
+    --bg: #0d0b1a;
+    --bg-2: #14112a;
+    --card: #1b1735;
+    --card-2: #221d42;
+    --line: #2c2752;
+    --text: #eae7ff;
+    --muted: #9a93c9;
+    --accent: #8b5cf6;
+    --accent-2: #ec4899;
+    --accent-3: #22d3ee;
+    --good: #34d399;
+    --flame: #fb923c;
+    --radius: 16px;
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 80% -10%, rgba(139,92,246,.25), transparent 60%),
+                radial-gradient(1000px 500px at -10% 10%, rgba(236,72,153,.18), transparent 55%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 26px 60px; }
+
+  /* Top bar */
+  header.top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; margin-bottom: 26px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .logo {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; box-shadow: var(--shadow);
+    font-size: 22px;
+  }
+  .brand h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
+  .brand .tag { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+  .controls { display: flex; align-items: center; gap: 12px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--muted);
+    background: var(--card); border: 1px solid var(--line);
+    padding: 7px 11px; border-radius: 999px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--good); box-shadow: 0 0 10px var(--good); }
+  .dot.demo { background: var(--flame); box-shadow: 0 0 10px var(--flame); }
+
+  select {
+    appearance: none; background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 34px 9px 14px; font-size: 14px; cursor: pointer;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%239a93c9'><path d='M2 4l4 4 4-4'/></svg>");
+    background-repeat: no-repeat; background-position: right 12px center;
+  }
+
+  /* Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 20px;
+  }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .col { display: flex; flex-direction: column; gap: 20px; }
+
+  .card {
+    background: linear-gradient(180deg, var(--card), var(--bg-2));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+  .card h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px;
+    color: var(--muted); margin: 0 0 14px;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  /* Profile */
+  .profile { display: flex; align-items: center; gap: 14px; }
+  .avatar {
+    width: 52px; height: 52px; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 700; font-size: 20px;
+    color: #fff; flex: 0 0 auto;
+  }
+  .profile .name { font-size: 19px; font-weight: 650; }
+  .profile .sub { color: var(--muted); font-size: 13px; }
+  .streak {
+    margin-top: 16px; display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(135deg, rgba(251,146,60,.16), rgba(236,72,153,.10));
+    border: 1px solid rgba(251,146,60,.28);
+    border-radius: 12px; padding: 14px 16px;
+  }
+  .streak .big { font-size: 30px; font-weight: 800; line-height: 1; }
+  .streak .lbl { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .streak .flame { font-size: 34px; filter: drop-shadow(0 0 10px rgba(251,146,60,.5)); }
+
+  /* Notifications */
+  .notif { display: flex; gap: 11px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .notif:first-of-type { border-top: none; }
+  .notif .ic {
+    width: 30px; height: 30px; border-radius: 9px; flex: 0 0 auto;
+    display: grid; place-items: center; font-size: 15px;
+    background: var(--card-2); border: 1px solid var(--line);
+  }
+  .notif .body { font-size: 13.5px; line-height: 1.4; }
+  .notif.unread .body::after {
+    content: "•"; color: var(--accent-2); margin-left: 6px; font-size: 18px; vertical-align: middle;
+  }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+
+  /* Listening now */
+  .now-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .now {
+    background: var(--card-2); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px; display: flex; gap: 12px; align-items: center;
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  .now:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .now .meta { min-width: 0; }
+  .now .fname { font-weight: 650; font-size: 14px; display:flex; align-items:center; gap:7px; }
+  .now .song { color: var(--text); font-size: 13px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now .artist { color: var(--muted); font-size: 12px; }
+  .now .ago { color: var(--accent-3); font-size: 11.5px; margin-top: 5px; display: flex; align-items: center; gap: 5px; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-3); box-shadow: 0 0 0 0 rgba(34,211,238,.6); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(34,211,238,.5);} 70%{box-shadow:0 0 0 8px rgba(34,211,238,0);} 100%{box-shadow:0 0 0 0 rgba(34,211,238,0);} }
+
+  /* Search */
+  .search-row { display: flex; gap: 10px; margin-bottom: 14px; }
+  .search-row input {
+    flex: 1; background: var(--bg-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 10px; padding: 11px 14px; font-size: 14px; outline: none;
+  }
+  .search-row input:focus { border-color: var(--accent); }
+  .song-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .song-row:first-of-type { border-top: none; }
+  .song-row .art {
+    width: 40px; height: 40px; border-radius: 9px; flex: 0 0 auto;
+    display: grid; place-items: center; font-size: 17px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-3));
+  }
+  .song-row .t { font-weight: 600; font-size: 14px; }
+  .song-row .a { color: var(--muted); font-size: 12.5px; }
+  .tags { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .chip { font-size: 10.5px; color: var(--accent); background: rgba(139,92,246,.12); border: 1px solid rgba(139,92,246,.3); padding: 3px 8px; border-radius: 999px; }
+
+  /* Playlist */
+  .pl-head { display:flex; align-items:center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .pl-count { color: var(--muted); font-size: 12px; }
+  .pl-item { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .pl-item:first-of-type { border-top: none; }
+  .pl-item .num { width: 22px; color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+  .pl-item.last { background: linear-gradient(90deg, rgba(52,211,153,.10), transparent); border-radius: 8px; padding-left: 6px; }
+  .badge-last { margin-left: auto; font-size: 10px; color: var(--good); border:1px solid rgba(52,211,153,.4); padding: 2px 7px; border-radius: 999px; }
+
+  footer { margin-top: 30px; color: var(--muted); font-size: 12px; text-align: center; }
+  .loading { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">🎧</div>
+      <div>
+        <h1>Mixtape</h1>
+        <div class="tag">share songs · build playlists · keep your streak</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">connecting…</span></span>
+      <select id="userSelect" aria-label="Current user"></select>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Left column -->
+    <div class="col">
+      <section class="card">
+        <h2>Profile</h2>
+        <div class="profile">
+          <div class="avatar" id="pfAvatar">–</div>
+          <div>
+            <div class="name" id="pfName">—</div>
+            <div class="sub" id="pfSub">—</div>
+          </div>
+        </div>
+        <div class="streak">
+          <div>
+            <div class="big" id="pfStreak">0</div>
+            <div class="lbl">day listening streak</div>
+          </div>
+          <div class="flame">🔥</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>🔔 Notifications</h2>
+        <div id="notifs"><div class="loading">Loading…</div></div>
+      </section>
+    </div>
+
+    <!-- Right column -->
+    <div class="col">
+      <section class="card">
+        <h2><span class="pulse"></span> Friends Listening Now</h2>
+        <div class="now-grid" id="listeningNow"><div class="loading">Loading…</div></div>
+      </section>
+
+      <section class="card">
+        <h2>🔎 Search songs</h2>
+        <div class="search-row">
+          <input id="searchInput" placeholder="Search by title or artist… (try “heights” or “moon”)" />
+        </div>
+        <div id="searchResults"><div class="empty">Start typing to search the library.</div></div>
+      </section>
+
+      <section class="card">
+        <div class="pl-head">
+          <h2 style="margin:0">🎵 Playlist</h2>
+          <select id="playlistSelect" aria-label="Playlist"></select>
+        </div>
+        <div class="pl-count" id="plCount"></div>
+        <div id="playlistSongs"><div class="loading">Loading…</div></div>
+      </section>
+    </div>
+  </div>
+
+  <footer>Mixtape dashboard · a thin UI over the Flask API (<span id="modeNote">demo data</span>)</footer>
+</div>
+
+<script>
+/* ---------- Fallback data (mirrors seed_data.py) so the UI always renders ---------- */
+const FALLBACK = {
+  users: [
+    { username: "nova",   streak: 7 },
+    { username: "darius", streak: 3 },
+    { username: "simone", streak: 0 },
+    { username: "kenji",  streak: 12 },
+    { username: "aaliya", streak: 1 },
+  ],
+  byUser: {
+    nova: {
+      notifs: [
+        { type: "song_added_to_playlist", read: false, body: "darius added your song ‘Midnight Drive’ to the playlist ‘Late Night Vibes’." },
+        { type: "song_rated", read: true, body: "kenji rated your song ‘Still Waters’ 5/5." },
+      ],
+      now: [
+        { friend: "darius", title: "Midnight Drive", artist: "The Wanderers", mins: 10 },
+        { friend: "simone", title: "Still Waters",   artist: "Elara Moon",    mins: 15 },
+        { friend: "kenji",  title: "First Light",     artist: "Coastal Highway", mins: 20 },
+      ],
+    },
+    darius: { notifs: [], now: [ { friend: "simone", title: "Still Waters", artist: "Elara Moon", mins: 15 } ] },
+    simone: { notifs: [], now: [ { friend: "darius", title: "Midnight Drive", artist: "The Wanderers", mins: 10 } ] },
+    kenji:  { notifs: [], now: [ { friend: "aaliya", title: "Free Throws", artist: "Hoop Dreams", mins: 8 } ] },
+    aaliya: { notifs: [], now: [ { friend: "kenji", title: "First Light", artist: "Coastal Highway", mins: 20 } ] },
+  },
+  songs: [
+    { title: "Midnight Drive", artist: "The Wanderers", tags: [] },
+    { title: "Still Waters", artist: "Elara Moon", tags: [] },
+    { title: "First Light", artist: "Coastal Highway", tags: [] },
+    { title: "Block Party", artist: "Street Collective", tags: ["hip-hop"] },
+    { title: "Late Night Session", artist: "Nova Blix", tags: ["lo-fi"] },
+    { title: "Golden Hour", artist: "Solange K", tags: ["r&b"] },
+    { title: "Free Throws", artist: "Hoop Dreams", tags: ["rap"] },
+    { title: "Soft Landing", artist: "Elara Moon", tags: ["indie"] },
+    { title: "Crown Heights Anthem", artist: "Borough Kings", tags: ["rap","hip-hop","boom bap"] },
+    { title: "Harlem Renaissance", artist: "Uptown Collective", tags: ["rap","hip-hop","soul"] },
+    { title: "After Hours", artist: "Night City", tags: ["r&b","soul","jazz"] },
+    { title: "Lagos to London", artist: "Afrowave", tags: ["afrobeats","electronic","r&b"] },
+    { title: "Frequencies", artist: "Static Era", tags: ["electronic","lo-fi","indie"] },
+  ],
+  playlists: [
+    { name: "Late Night Vibes", songs: ["Midnight Drive","Still Waters","First Light","Block Party","Late Night Session","Golden Hour","Free Throws"] },
+    { name: "Friday Energy", songs: ["Block Party","Late Night Session","Golden Hour","Free Throws","Soft Landing","Crown Heights Anthem","Harlem Renaissance"] },
+    { name: "Study Mode", songs: ["Golden Hour","Free Throws","Soft Landing","Crown Heights Anthem","Harlem Renaissance","After Hours","Lagos to London"] },
+  ],
+};
+
+const PALETTE = ["#8b5cf6","#ec4899","#22d3ee","#34d399","#fb923c","#f472b6","#60a5fa"];
+const colorFor = (s) => { let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))>>>0; return PALETTE[h%PALETTE.length]; };
+const initials = (s) => s.slice(0,2).toUpperCase();
+const esc = (s) => (s??"").replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+let seed = null;        // { users:[{id,username}], playlists:[{id,name}] }  from /static/seed.json
+let live = false;
+
+async function jget(url){
+  try { const r = await fetch(url); if(!r.ok) throw 0; return await r.json(); }
+  catch(e){ return null; }
+}
+function setStatus(isLive){
+  live = isLive;
+  document.getElementById("statusDot").className = "dot " + (isLive ? "live" : "demo");
+  document.getElementById("statusText").textContent = isLive ? "Live API" : "Demo data";
+  document.getElementById("modeNote").textContent = isLive ? "live from Flask" : "demo data";
+}
+function timeAgo(iso){
+  const then = new Date(iso).getTime();
+  const mins = Math.max(0, Math.round((Date.now()-then)/60000));
+  return mins < 60 ? `${mins} min ago` : `${Math.round(mins/60)} h ago`;
+}
+
+/* ---------- Renderers ---------- */
+function renderProfile(username, streak){
+  document.getElementById("pfAvatar").textContent = initials(username);
+  document.getElementById("pfAvatar").style.background = colorFor(username);
+  document.getElementById("pfName").textContent = "@" + username;
+  document.getElementById("pfSub").textContent = live ? "live profile" : "demo profile";
+  document.getElementById("pfStreak").textContent = streak;
+}
+function renderNotifs(items){
+  const el = document.getElementById("notifs");
+  if(!items || !items.length){ el.innerHTML = `<div class="empty">No notifications yet.</div>`; return; }
+  const icon = t => t==="song_rated" ? "⭐" : t==="song_added_to_playlist" ? "➕" : "🎶";
+  el.innerHTML = items.map(n => `
+    <div class="notif ${n.read ? "" : "unread"}">
+      <div class="ic">${icon(n.type)}</div>
+      <div class="body">${esc(n.body)}</div>
+    </div>`).join("");
+}
+function renderNow(items){
+  const el = document.getElementById("listeningNow");
+  if(!items || !items.length){ el.innerHTML = `<div class="empty">No friends listening right now.</div>`; return; }
+  el.innerHTML = items.map(x => `
+    <div class="now">
+      <div class="avatar" style="width:40px;height:40px;font-size:15px;background:${colorFor(x.friend)}">${initials(x.friend)}</div>
+      <div class="meta">
+        <div class="fname">@${esc(x.friend)}</div>
+        <div class="song">${esc(x.title)}</div>
+        <div class="artist">${esc(x.artist)}</div>
+        <div class="ago"><span class="pulse"></span>${esc(x.ago)}</div>
+      </div>
+    </div>`).join("");
+}
+function renderSongs(items){
+  const el = document.getElementById("searchResults");
+  if(!items || !items.length){ el.innerHTML = `<div class="empty">No matches.</div>`; return; }
+  el.innerHTML = items.map(s => `
+    <div class="song-row">
+      <div class="art">🎵</div>
+      <div>
+        <div class="t">${esc(s.title)}</div>
+        <div class="a">${esc(s.artist)}</div>
+      </div>
+      <div class="tags">${(s.tags||[]).map(t=>`<span class="chip">${esc(t)}</span>`).join("")}</div>
+    </div>`).join("");
+}
+function renderPlaylist(name, songs){
+  document.getElementById("plCount").textContent = `${songs.length} songs · in order`;
+  const el = document.getElementById("playlistSongs");
+  el.innerHTML = songs.map((s,i) => `
+    <div class="pl-item ${i===songs.length-1 ? "last":""}">
+      <div class="num">${i+1}</div>
+      <div class="art" style="width:34px;height:34px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent-2))">♪</div>
+      <div>
+        <div class="t" style="font-size:13.5px;font-weight:600">${esc(s.title)}</div>
+        <div class="a" style="color:var(--muted);font-size:12px">${esc(s.artist)}</div>
+      </div>
+      ${i===songs.length-1 ? `<span class="badge-last">last track ✓</span>` : ""}
+    </div>`).join("");
+}
+
+/* ---------- Data loading (live first, fallback second) ---------- */
+async function loadUser(user){
+  // user = {id?, username}
+  let streak = null, notifs = null, now = null;
+  if(user.id){
+    const s = await jget(`/users/${user.id}/streak`);
+    if(s){ setStatus(true); streak = s.streak;
+      const n = await jget(`/users/${user.id}/notifications`); notifs = n ? n.notifications : [];
+      const f = await jget(`/feed/${user.id}/listening-now`);
+      now = f ? f.feed.map(e => ({ friend: e.friend.username, title: e.song.title, artist: e.song.artist, ago: timeAgo(e.listened_at) })) : [];
+    }
+  }
+  if(streak === null){ // fallback
+    setStatus(false);
+    const fb = FALLBACK.users.find(u => u.username === user.username);
+    streak = fb ? fb.streak : 0;
+    const b = FALLBACK.byUser[user.username] || { notifs: [], now: [] };
+    notifs = b.notifs;
+    now = b.now.map(x => ({ ...x, ago: `${x.mins} min ago` }));
+  }
+  renderProfile(user.username, streak);
+  renderNotifs(notifs);
+  renderNow(now);
+}
+
+async function doSearch(q){
+  if(!q.trim()){ document.getElementById("searchResults").innerHTML = `<div class="empty">Start typing to search the library.</div>`; return; }
+  if(live){
+    const r = await jget(`/songs/search?q=${encodeURIComponent(q)}`);
+    if(r){ renderSongs(r.results); return; }
+  }
+  const ql = q.toLowerCase();
+  renderSongs(FALLBACK.songs.filter(s => s.title.toLowerCase().includes(ql) || s.artist.toLowerCase().includes(ql)));
+}
+
+async function loadPlaylist(pl){
+  // pl = {id?, name}
+  if(pl.id && live){
+    const r = await jget(`/playlists/${pl.id}/songs`);
+    if(r){ renderPlaylist(pl.name, r.songs.map(s => ({title:s.title, artist:s.artist}))); return; }
+  }
+  const fb = FALLBACK.playlists.find(p => p.name === pl.name) || FALLBACK.playlists[0];
+  const songs = fb.songs.map(t => FALLBACK.songs.find(s => s.title === t) || {title:t, artist:""});
+  renderPlaylist(fb.name, songs);
+}
+
+/* ---------- Init ---------- */
+async function init(){
+  seed = await jget("/static/seed.json");
+  const users = seed ? seed.users : FALLBACK.users.map(u => ({ username: u.username }));
+  const playlists = seed ? seed.playlists : FALLBACK.playlists.map(p => ({ name: p.name }));
+
+  const usel = document.getElementById("userSelect");
+  usel.innerHTML = users.map((u,i) => `<option value="${i}">@${u.username}</option>`).join("");
+  usel.onchange = () => loadUser(users[+usel.value]);
+
+  const psel = document.getElementById("playlistSelect");
+  psel.innerHTML = playlists.map((p,i) => `<option value="${i}">${esc(p.name)}</option>`).join("");
+  psel.onchange = () => loadPlaylist(playlists[+psel.value]);
+
+  const input = document.getElementById("searchInput");
+  let t; input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => doSearch(input.value), 220); });
+
+  await loadUser(users[0]);
+  await loadPlaylist(playlists[0]);
+}
+init();
+</script>
+</body>
+</html>
